@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AgentTrust Control Panel</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background: #0a0a0f;
+            color: #e0e0e8;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        h1 {
+            color: #fff;
+            border-bottom: 1px solid #333;
+            padding-bottom: 10px;
+            margin-bottom: 20px;
+        }
+        .section {
+            background: #1a1a24;
+            border-radius: 8px;
+            padding: 15px;
+            margin-bottom: 20px;
+        }
+        .section h2 {
+            margin-top: 0;
+            color: #4ade80;
+        }
+        .agents-table, .tasks-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 10px;
+        }
+        .agents-table th, .tasks-table th,
+        .agents-table td, .tasks-table td {
+            border: 1px solid #333;
+            padding: 8px 12px;
+            text-align: left;
+        }
+        .agents-table th, .tasks-table th {
+            background: #2a2a3a;
+            color: #4ade80;
+        }
+        .status-active { color: #4ade80; }
+        .status-idle { color: #fbbf24; }
+        .status-busy { color: #f87171; }
+        button {
+            background: #2563eb;
+            color: white;
+            border: none;
+            padding: 6px 12px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 14px;
+        }
+        button:hover { background: #1d4ed8; }
+        button:disabled { background: #6b7280; cursor: not-allowed; }
+        .audit-log {
+            background: #1e293b;
+            border-radius: 4px;
+            padding: 10px;
+            margin-top: 10px;
+            white-space: pre-wrap;
+            font-size: 12px;
+            max-height: 200px;
+            overflow-y: auto;
+        }
+        .btn-stop, .btn-resume {
+            background: #dc2626;
+            width: 100%;
+            padding: 10px;
+            margin-top: 10px;
+        }
+        .btn-resume {
+            background: #059669;
+        }
+        .spinner {
+            border: 2px solid #333;
+            border-top-color: #4ade80;
+            border-radius: 50%;
+            width: 20px;
+            height: 20px;
+            animation: spin 1s linear infinite;
+            display: inline-block;
+        }
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>AgentTrust Control Panel</h1>
+
+        <!-- Agents Section -->
+        <div class="section">
+            <h2>Registered Agents</h2>
+            <table class="agents-table">
+                <thead>
+                    <tr>
+                        <th>ID</th><th>Name</th><th>Status</th><th>Reputation</th>
+                    </tr>
+                </thead>
+                <tbody id="agents-body">
+                    <tr><td colspan="4" style="color: #666;">Loading...</td></tr>
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Tasks Section -->
+        <div class="section">
+            <h2>Tasks</h2>
+            <table class="tasks-table">
+                <thead>
+                    <tr>
+                        <th>ID</th><th>Title</th><th>Status</th><th>Assigned Agent</th>
+                    </tr>
+                </thead>
+                <tbody id="tasks-body">
+                    <tr><td colspan="4" style="color: #666;">Loading...</td></tr>
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Control Buttons -->
+        <div class="section" style="justify-content: center; display: flex; flex-direction: column; align-items: center;">
+            <h2>System Control</h2>
+            <div style="display: flex; gap: 10px; margin-top: 10px;">
+                <button class="btn-stop" onclick="systemStop()">STOP System</button>
+                <button class="btn-resume" onclick="systemResume()">RESUME System</button>
+            </div>
+            <p style="margin-top: 10; color: #64748b; font-size: 12px;">
+                Requires admin token. Check server console for dev token.
+            </p>
+        </div>
+
+        <!-- Audit Log -->
+        <div class="section">
+            <h2>Audit Log (tail)</h2>
+            <div class="audit-log" id="audit-log">
+                <span style="color: #64748b;">Loading audit log...</span>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Admin token - in dev, this is printed to server console
+        // In production, this should be securely configured
+        let adminToken = "";
+
+        // Check if there's a token in localStorage or prompt for it
+        const storedToken = localStorage.getItem("agenttrust_admin_token");
+        if (storedToken) {
+            adminToken = storedToken;
+        }
+
+        if (!adminToken) {
+            // Prompt user for admin token
+            const token = prompt("Enter admin token (set AGENTTRUST_ADMIN_TOKEN env var for dev):");
+            if (token) {
+                adminToken = token;
+                localStorage.setItem("agenttrust_admin_token", token);
+            }
+        }
+
+        async function fetchAgents() {
+            try {
+                const response = await fetch("/api/v1/agents", {
+                    headers: { "X-Admin-Token": adminToken }
+                });
+                if (response.ok) {
+                    const agents = await response.json();
+                    const tbody = document.getElementById("agents-body");
+                    tbody.innerHTML = "";
+                    agents.forEach(agent => {
+                        const statusClass = agent.status === "active" ? "status-active" :
+                                          agent.status === "idle" ? "status-idle" : "status-busy";
+                        const row = document.createElement("tr");
+                        row.innerHTML = `
+                            <td>${agent.agent_id}</td>
+                            <td>${agent.name}</td>
+                            <td><span class="status-${statusClass}">${agent.status || 'unknown'}</span></td>
+                            <td>${agent.reputation || 'N/A'}</td>
+                        `;
+                        tbody.appendChild(row);
+                    });
+                } else {
+                    document.getElementById("agents-body").innerHTML = `<tr><td colspan="4" style="color: #f87171;">Error: ${response.status}</td></tr>`;
+                }
+            } catch (err) {
+                document.getElementById("agents-body").innerHTML = `<tr><td colspan="4" style="color: #f87171;">Error: ${err.message}</td></tr>`;
+            }
+        }
+
+        async function fetchTasks() {
+            try {
+                const response = await fetch("/api/v1/tasks", {
+                    headers: { "X-Admin-Token": adminToken }
+                });
+                if (response.ok) {
+                    const tasks = await response.json();
+                    const tbody = document.getElementById("tasks-body");
+                    tbody.innerHTML = "";
+                    tasks.tasks.forEach(task => {
+                        const assignedAgent = task.assigned_agent || "—";
+                        const statusClass = task.status === "ASSIGNED" ? "status-active" :
+                                           task.status === "RUNNING" ? "status-idle" :
+                                           task.status === "COMPLETED" ? "status-busy" :
+                                           task.status === "CREATED" ? "status-idle" : "unknown";
+                        const row = document.createElement("tr");
+                        row.innerHTML = `
+                            <td>${task.task_id}</td>
+                            <td>${task.title || 'Unnamed'}</td>
+                            <td><span class="status-${statusClass}">${task.status || 'unknown'}</span></td>
+                            <td>${assignedAgent}</td>
+                        `;
+                        tbody.appendChild(row);
+                    });
+                } else {
+                    document.getElementById("tasks-body").innerHTML = `<tr><td colspan="4" style="color: #f87171;">Error: ${response.status}</td></tr>`;
+                }
+            } catch (err) {
+                document.getElementById("tasks-body").innerHTML = `<tr><td colspan="4" style="color: #f87171;">Error: ${err.message}</td></tr>`;
+            }
+        }
+
+        async function systemStop() {
+            if (!adminToken) {
+                alert("Admin token required");
+                return;
+            }
+            try {
+                const response = await fetch("/api/v1/control/stop", {
+                    method: "POST",
+                    headers: {
+                        "X-Admin-Token": adminToken,
+                        "Content-Type": "application/json"
+                    }
+                });
+                const data = await response.json();
+                if (response.ok) {
+                    showAuditEvent("SYSTEM STOPPED", data);
+                    fetchAgents();
+                    fetchTasks();
+                    // Disable buttons temporarily
+                    document.querySelector(".btn-stop").disabled = true;
+                    setTimeout(() => document.querySelector(".btn-stop").disabled = false, 3000);
+                } else {
+                    alert("Stop failed: " + (data.detail || data.message));
+                }
+            } catch (err) {
+                alert("Error: " + err.message);
+            }
+        }
+
+        async function systemResume() {
+            if (!adminToken) {
+                alert("Admin token required");
+                return;
+            }
+            try {
+                const response = await fetch("/api/v1/control/resume", {
+                    method: "POST",
+                    headers: {
+                        "X-Admin-Token": adminToken,
+                        "Content-Type": "application/json"
+                    }
+                });
+                const data = await response.json();
+                if (response.ok) {
+                    showAuditEvent("SYSTEM RESUMED", data);
+                    fetchAgents();
+                    fetchTasks();
+                    // Re-enable stop button
+                    document.querySelector(".btn-stop").disabled = false;
+                    // Clear the stopped state from workers
+                    clearStoppedState();
+                } else {
+                    alert("Resume failed: " + (data.detail || data.message));
+                }
+            } catch (err) {
+                alert("Error: " + err.message);
+            }
+        }
+
+        function showAuditEvent(type, data) {
+            const logDiv = document.getElementById("audit-log");
+            const timestamp = new Date().toLocaleTimeString();
+            const entry = `[${timestamp}] ${type}: ${data.message || data.detail || ''}\n`;
+            logDiv.textContent = entry + logDiv.textContent;
+        }
+
+        function clearStoppedState() {
+            // Notify workers that system is resumed
+            // This is a simple refresh - in production would use a more sophisticated approach
+            fetchAgents();
+            fetchTasks();
+        }
+
+        // Initial load
+        fetchAgents();
+        fetchTasks();
+
+        // Periodic refresh
+        setInterval(fetchAgents, 5000);
+        setInterval(fetchTasks, 5000);
+        setInterval(refreshAuditLog, 10000);
+    </script>
+</body>
+</html>
